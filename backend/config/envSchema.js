@@ -28,9 +28,19 @@ const schema = z.object({
   ),
   DB_POOL_MAX: optionalPoolMax,
   JWT_SECRET: z.string().min(32),
-  ADMIN_EMAIL: z.string().min(1),
-  ADMIN_PASSWORD: z.string().min(1),
-  CLIENT_ORIGIN: z.string().url().default('http://localhost:3000'),
+  // Only the seed script needs these, and it checks them itself.
+  ADMIN_EMAIL: optionalString,
+  ADMIN_PASSWORD: optionalString,
+  // Accept a bare host such as "example.netlify.app" by assuming https.
+  CLIENT_ORIGIN: z.preprocess(
+    (value) => {
+      const v = emptyToUndefined(value);
+      if (typeof v !== 'string') return v;
+      const trimmed = v.trim().replace(/\/+$/, '');
+      return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed;
+    },
+    z.string().url().default('http://localhost:3000')
+  ),
   S3_REGION: z.string().min(1).optional(),
   S3_BUCKET: z.string().min(1).optional(),
   S3_ACCESS_KEY_ID: z.string().min(1).optional(),
