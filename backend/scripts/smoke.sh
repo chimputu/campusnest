@@ -71,15 +71,15 @@ report "parallel accept one" "$(cat "$WORK/c1")"
 report "parallel accept two" "$(cat "$WORK/c2")"
 
 report "listing status after accepts" "$(curl -s "$BASE/api/listings/$LISTING_ID" | python3 -c 'import sys,json; print(json.load(sys.stdin)["listing"]["status"])')"
-if [ "$(cat "$WORK/c1")" = "200" ]; then WIN="$WORK/a1"; WIN_RID="$RID"; LOSE_RID="$RID2"; else WIN="$WORK/a2"; WIN_RID="$RID2"; LOSE_RID="$RID"; fi
+if [ "$(cat "$WORK/c1")" = "200" ]; then WIN="$WORK/a1"; WIN_RID="$RID"; LOSE_RID="$RID2"; WIN_JAR="$TJAR"; else WIN="$WORK/a2"; WIN_RID="$RID2"; LOSE_RID="$RID"; WIN_JAR="$T2JAR"; fi
 CODE_ACCEPTED="$(python3 -c 'import json; print(json.load(open("'"$WIN"'"))["request"]["reference_code"])')"
-report "receipt public" "$(code GET "/api/receipts/$CODE_ACCEPTED" '' '')"
-report "receipt unknown code" "$(code GET /api/receipts/CN-0000-0000-AAAAAA '' '')"
+report "receipt unauthenticated" "$(code GET "/api/receipts/$CODE_ACCEPTED" '' '')"
+report "receipt as booking tenant" "$(code GET "/api/receipts/$CODE_ACCEPTED" "$WIN_JAR" '')"
 report "receipt no PII" "$(python3 -c 'import json; d=json.load(open("'"$BODY"'")); print("clean" if not any(k in d for k in ("phone","email","student_id","registration_number")) else "LEAK")')"
+report "receipt unknown code" "$(code GET /api/receipts/CN-0000-0000-AAAAAA "$WIN_JAR" '')"
 
-if [ "$(cat "$WORK/c1")" = "200" ]; then WIN_JAR="$TJAR"; else WIN_JAR="$T2JAR"; fi
 report "cancel accepted" "$(code POST "/api/requests/$WIN_RID/cancel" "$WIN_JAR" '')"
-report "receipt after cancel" "$(code GET "/api/receipts/$CODE_ACCEPTED" '' '')"
+report "receipt after cancel" "$(code GET "/api/receipts/$CODE_ACCEPTED" "$WIN_JAR" '')"
 report "listing status after cancel" "$(curl -s "$BASE/api/listings/$LISTING_ID" | python3 -c 'import sys,json; print(json.load(sys.stdin)["listing"]["status"])')"
 
 report "re-accept other request" "$(code POST "/api/requests/$LOSE_RID/accept" "$LJAR" '')"
