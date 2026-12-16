@@ -8,6 +8,7 @@ const env = require('./config/env');
 const pool = require('./config/db');
 const { notFoundApi, errorHandler } = require('./middleware/error');
 const { checkOrigin } = require('./middleware/security');
+const { allowedOrigins } = require('./config/origins');
 
 const app = express();
 
@@ -31,7 +32,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 app.use(cookieParser());
-app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true }));
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(checkOrigin);
 
 const bigJson = express.json({ limit: '36mb' });
