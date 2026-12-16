@@ -55,9 +55,7 @@ after(async () => {
   let pool = appPool;
   let ownsPool = false;
   if (!pool) {
-    const { Pool } = require('pg');
-    require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
-    pool = new Pool({ host: process.env.DB_HOST, port: process.env.DB_PORT, database: process.env.DB_NAME, user: process.env.DB_USER, password: process.env.DB_PASSWORD });
+    pool = require('../backend/config/db');
     ownsPool = true;
   }
   for (const key of ['tenantId', 'landlordId']) {

@@ -31,9 +31,10 @@ const apiErrorMessage = window.apiErrorMessage;
 
 /* ---------- helpers ---------- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const K = n => 'K ' + Number(n || 0).toLocaleString('en-US');
+const K = n => 'K ' + Number(n || 0).toLocaleString();
 const initials = n => String(n).replace(/^(Mrs?\.|Dr\.|Ms\.)\s*/i, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-const fmtDate = d => { if (!d) return '—'; const x = new Date(d + 'T00:00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); };
+const fmtDate = d => { if (!d) return '—'; const x = new Date(d + 'T00:00:00'); return isNaN(x) ? d : x.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }); };
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const uid = p => p + Math.random().toString(36).slice(2, 9);
 
 function waLink(phone, text) {
@@ -89,6 +90,7 @@ function mapListing(l) {
   return {
     id, ownerId: Number(l.landlord_id || (l.landlord && l.landlord.id) || 0),
     campus: l.campus || 'MAIN', zoneId: Number(l.zone_id || 0),
+    latitude: Number(l.latitude) || null, longitude: Number(l.longitude) || null,
     title: l.title || '', location: l.street_landmark || l.location || '',
     distance: Number(l.distance_to_campus_km || l.distance) || 1,
     price: Number(l.rent_per_month_zmw || l.price) || 0,
@@ -161,6 +163,35 @@ function ratingOf(o) {
 /* ---------- UI state ---------- */
 let pendingRole = null;
 let filters = { q: '', maxPrice: '', perRoom: '', selfContained: false, availableOnly: false, wifi: false, parking: false, water: false, sort: 'near', open: false };
+function readFiltersFromUrl() {
+  const p = new URLSearchParams(location.search);
+  if (!p.toString()) return;
+  const flag = k => p.get(k) === '1';
+  filters.q = p.get('q') || '';
+  filters.maxPrice = p.get('maxPrice') || '';
+  filters.perRoom = ['1', '2', '3', '4'].includes(p.get('perRoom')) ? p.get('perRoom') : '';
+  filters.selfContained = flag('selfContained');
+  filters.availableOnly = flag('availableOnly');
+  filters.wifi = flag('wifi');
+  filters.parking = flag('parking');
+  filters.water = flag('water');
+  filters.sort = ['near', 'low', 'high'].includes(p.get('sort')) ? p.get('sort') : 'near';
+  filters.open = true;
+}
+function syncFiltersToUrl() {
+  const p = new URLSearchParams();
+  if (filters.q.trim()) p.set('q', filters.q.trim());
+  if (filters.maxPrice) p.set('maxPrice', filters.maxPrice);
+  if (filters.perRoom) p.set('perRoom', filters.perRoom);
+  if (filters.selfContained) p.set('selfContained', '1');
+  if (filters.availableOnly) p.set('availableOnly', '1');
+  if (filters.wifi) p.set('wifi', '1');
+  if (filters.parking) p.set('parking', '1');
+  if (filters.water) p.set('water', '1');
+  if (filters.sort !== 'near') p.set('sort', filters.sort);
+  const qs = p.toString();
+  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+}
 let formImgs = [];
 let photoUploadActive = false;
 let contactCache = {};
@@ -353,8 +384,8 @@ function bg(url, extra) {
 
 function cardHtml(l, withSave) {
   const saved = savedIds().includes(l.id);
-  return `<article class="card" data-act="open-listing" data-id="${l.id}">
-    <div class="ph"><img src="${imgs(l)[0]}" alt="" loading="lazy">${availBadge(l)}${(l.images && l.images.length > 1) ? `<span class="photo-count">${l.images.length} photos</span>` : ''}
+  return `<article class="card">
+    <div class="ph"><img src="${imgs(l)[0]}" alt="" width="640" height="400" loading="lazy">${availBadge(l)}${(l.images && l.images.length > 1) ? `<span class="photo-count">${l.images.length} photos</span>` : ''}
       ${withSave && me() && me().role === 'tenant' ? `<button class="save-btn" data-act="toggle-save" data-id="${l.id}" aria-label="${saved ? 'Remove from saved' : 'Save listing'}">${saved ? '♥' : '♡'}</button>` : ''}</div>
     <div class="body"><h3><a class="card-link" href="#/listing/${l.id}">${esc(l.title)}</a></h3>
       <div class="loc">${esc(l.location)} | ${l.distance} km to campus</div>
@@ -471,7 +502,7 @@ function viewMyRequests() {
     ${list.length ? `<h2 class="sr-only">Your requests</h2><div class="req-list">${list.map(r => { const l = r.listing; if (!l) return ''; const statusLabel = r.status === 'accepted' ? 'Accepted' : r.status === 'completed' ? 'Completed' : r.status === 'declined' ? 'Declined' : 'Waiting for reply'; const badge = r.status === 'accepted' || r.status === 'completed' ? 'go' : r.status === 'declined' ? 'stop' : 'wait';
       return `<div class="req"><div class="info"><h3 style="margin:0">${esc(l.title)}</h3><p>${esc(l.location)} | ${K(l.price)} / month | Move in ${fmtDate(r.moveIn)}</p><p>"${esc(r.message || 'No message')}"</p>${r.referenceCode ? `<p>Reference: <strong>${esc(r.referenceCode)}</strong> <a href="#/receipt/${encodeURIComponent(r.referenceCode)}">View receipt</a></p>` : ''}</div>
       <div style="text-align:right"><span class="badge ${badge}">${statusLabel}</span>
-      <div class="actions" style="justify-content:flex-end"><button class="btn btn-ghost btn-sm" data-act="open-listing" data-id="${l.id}">View listing</button>
+      <div class="actions" style="justify-content:flex-end"><a class="btn btn-ghost btn-sm" href="#/listing/${l.id}">View listing</a>
       ${r.status === 'pending' ? `<button class="btn btn-ghost btn-sm" data-act="cancel-request" data-id="${r.id}">Cancel</button>` : ''}
       ${r.status === 'accepted' ? `<button class="btn btn-ghost btn-sm" data-act="complete-request" data-id="${r.id}">Mark complete</button>` : ''}
       ${r.landlord && (r.status === 'accepted' || r.status === 'completed') ? `<button class="btn btn-primary btn-sm" data-act="contact" data-id="${l.id}">Contact owner</button>` : ''}</div></div></div>`; }).join('')}</div>`
@@ -515,12 +546,12 @@ async function viewListing(id) {
     shell(`<a class="back" href="${tenant ? '#/home' : '#/dashboard'}">‹ ${tenant ? 'Back to results' : 'Back to dashboard'}</a>
       <div class="detail-top"><div class="price" style="font-size:1.8rem">${K(l.price)} <small>/ month</small></div>${availBadge(l)} <span class="tag">${l.occupiedBeds}/${l.totalBeds} beds taken</span></div>
       <div class="detail-grid">
-        <div><div class="main-photo zoomable" data-act="lightbox" data-id="${l.id}" tabindex="0" role="button" title="Click to enlarge"><img id="main-img" src="${pics[0]}" alt="Photo of ${esc(l.title)}"></div>
-          <div class="thumbs">${pics.slice(1).map((p, i) => `<button data-act="swap-img" data-src="${p}" aria-pressed="false" aria-label="Show photo ${i + 2}"><img src="${p}" alt=""></button>`).join('')}</div>
+        <div><button type="button" class="main-photo zoomable" data-act="lightbox" data-id="${l.id}" title="Click to enlarge" aria-label="Enlarge photo of ${esc(l.title)}"><img id="main-img" src="${pics[0]}" width="800" height="500" alt="Photo of ${esc(l.title)}"></button>
+          <div class="thumbs">${pics.slice(1).map((p, i) => `<button data-act="swap-img" data-src="${p}" aria-pressed="false" aria-label="Show photo ${i + 2}"><img src="${p}" width="160" height="100" alt=""></button>`).join('')}</div>
           <div class="panel" style="margin-top:1rem"><h2 style="font-size:1.15rem">About this place</h2><p style="margin:0">${esc(l.description)}</p></div></div>
         <div>
           <div class="panel"><h1 style="font-size:1.6rem">${esc(l.title)}</h1><p style="color:var(--muted)">${esc(l.location)} | ${l.distance} km from campus</p>
-            <button class="owner-row" data-act="open-owner" data-id="${l.ownerId}" data-l="${l.id}"><span class="avatar">${esc(initials(owner.name))}</span><span class="who"><strong>${esc(owner.name)}</strong><small>${owner.verified ? 'Verified landlord' : 'Landlord'} | View full profile</small></span><span>›</span></button>
+            <a class="owner-row" href="#/owner/${l.ownerId}/${l.id}"><span class="avatar">${esc(initials(owner.name))}</span><span class="who"><strong>${esc(owner.name)}</strong><small>${owner.verified ? 'Verified landlord' : 'Landlord'} | View full profile</small></span><span aria-hidden="true">›</span></a>
             <div class="tags" style="margin:1rem 0">${[l.bedrooms + ' beds', l.selfContained ? 'Self-contained' : 'Shared bathroom'].concat(l.utilities.map(x => x + ' incl.')).concat(l.amenities).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
             <dl class="facts"><div><dt>Deposit</dt><dd>${K(l.deposit)}</dd></div><div><dt>Available from</dt><dd>${fmtDate(l.availableFrom)}</dd></div><div><dt>Distance to campus</dt><dd>${l.distance} km</dd></div></dl>
             <div class="actions">${tenant ? `${reqBtn}${contactBtn}
@@ -552,11 +583,11 @@ function viewOwner(oid, lid) {
         <h2 style="font-size:1.15rem">About the owner</h2><p>${esc(o.about || 'This landlord has not added a description yet.')}</p>
         ${me() && me().role === 'tenant' && sel && canContact ? `<button class="btn btn-primary btn-block" data-act="contact" data-id="${sel.id}">Contact owner</button>` : ''}</aside>
       <section>${sel ? `<div class="panel"><div class="detail-top" style="margin-bottom:.6rem"><div><h2 style="margin:0">${esc(sel.title)}</h2><span style="color:var(--muted)">${esc(sel.location)} | ${sel.distance} km from campus</span></div><div class="price">${K(sel.price)} <small>/ month</small></div></div>
-        <div class="main-photo"><img src="${pics[0]}" alt=""></div><div class="thumbs">${pics.slice(1).map(p => `<button disabled><img src="${p}" alt=""></button>`).join('')}</div></div>
+        <div class="main-photo"><img src="${pics[0]}" width="800" height="500" alt=""></div><div class="thumbs">${pics.slice(1).map(p => `<button disabled><img src="${p}" width="160" height="100" alt=""></button>`).join('')}</div></div>
         <div class="panel"><h3>Property details</h3><dl class="facts"><div><dt>Beds</dt><dd>${sel.totalBeds}</dd></div><div><dt>Distance to campus</dt><dd>${sel.distance} km</dd></div><div><dt>Deposit</dt><dd>${K(sel.deposit)}</dd></div><div><dt>Utilities</dt><dd>${sel.utilities.join(', ') || 'None included'}</dd></div></dl>
           <div class="tags" style="margin-top:1rem">${sel.amenities.map(a => `<span class="tag">${esc(a)}</span>`).join('')}</div><p style="margin:1rem 0 0">${esc(sel.description)}</p>
-          <div class="actions"><button class="btn btn-ghost" data-act="open-listing" data-id="${sel.id}">Open listing</button></div></div>` : '<div class="empty">This landlord has no listings yet.</div>'}
-        ${props.length > 1 ? `<div class="panel"><h3>All properties (${props.length})</h3><div class="mini-list">${props.map(p => `<button class="mini ${sel && p.id === sel.id ? 'on' : ''}" data-act="open-owner" data-id="${o.id}" data-l="${p.id}"><img src="${imgs(p)[0]}" alt=""><span class="t"><strong>${esc(p.title)}</strong><br><small>${K(p.price)} / month</small></span>${availBadge(p)}</button>`).join('')}</div></div>` : ''}
+          <div class="actions"><a class="btn btn-ghost" href="#/listing/${sel.id}">Open listing</a></div></div>` : '<div class="empty">This landlord has no listings yet.</div>'}
+        ${props.length > 1 ? `<div class="panel"><h3>All properties (${props.length})</h3><div class="mini-list">${props.map(p => `<a class="mini ${sel && p.id === sel.id ? 'on' : ''}" href="#/owner/${o.id}/${p.id}"><img src="${imgs(p)[0]}" width="84" height="56" alt=""><span class="t"><strong>${esc(p.title)}</strong><br><small>${K(p.price)} / month</small></span>${availBadge(p)}</a>`).join('')}</div></div>` : ''}
       ${reviewsPanel(o)}</section></div>`, me() && me().role === 'tenant' ? 'home' : 'dashboard');
 }
 
@@ -570,7 +601,7 @@ function reviewsPanel(o) {
       <div class="field"><label for="v-msg">Comment</label><textarea id="v-msg" name="comment" placeholder="How was your stay?">${esc(mine ? mine.comment : '')}</textarea></div>
       <button class="btn btn-primary btn-sm" type="submit">${mine ? 'Update review' : 'Post review'}</button></form>`
     : (u && u.role === 'tenant' ? '<p class="hint" style="color:var(--muted);font-size:.9rem">You can review this landlord after they accept one of your requests.</p>' : '');
-  return `<div class="panel"><h3>Student reviews</h3>${form}${rs.length ? rs.map(r => `<div class="review"><span class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span> <strong>${esc(r.reviewer || 'Student')}</strong> <small style="color:var(--muted)">${new Date(r.created).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</small><p>${esc(r.comment || 'No comment.')}</p></div>`).join('') : '<p style="color:var(--muted);margin:0">No student reviews yet.</p>'}</div>`;
+  return `<div class="panel"><h3>Student reviews</h3>${form}${rs.length ? rs.map(r => `<div class="review"><span class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span> <strong>${esc(r.reviewer || 'Student')}</strong> <small style="color:var(--muted)">${new Date(r.created).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })}</small><p>${esc(r.comment || 'No comment.')}</p></div>`).join('') : '<p style="color:var(--muted);margin:0">No student reviews yet.</p>'}</div>`;
 }
 
 let leafletMap = null;
@@ -589,7 +620,7 @@ function viewMap(focusId) {
       <div id="map" class="leaflet-map" role="group" aria-label="Map of listings around campus"></div>
       <button class="btn btn-primary btn-sm search-area" data-act="search-area">Search this area</button></div>
       <div class="legend"><span><i style="background:#1b7a40"></i>Available</span><span><i style="background:#a8412c"></i>Full</span><span><i style="background:#0f4c5c;border-radius:2px"></i>Campus</span></div></div>
-      <div class="map-panel" id="map-panel">${list.map(l => `<div class="map-card ${l.id === focusId ? 'hl' : ''}" id="mc-${l.id}" data-act="open-listing" data-id="${l.id}" tabindex="0" role="button"><img src="${imgs(l)[0]}" alt=""><div><strong>${esc(l.title)}</strong><br><small style="color:var(--muted)">${l.distance} km from campus</small><br><span class="price" style="font-size:1rem">${K(l.price)}</span> ${availBadge(l)}</div></div>`).join('')}</div></div>
+      <div class="map-panel" id="map-panel">${list.map(l => `<a class="map-card ${l.id === focusId ? 'hl' : ''}" id="mc-${l.id}" href="#/listing/${l.id}" data-id="${l.id}"><img src="${imgs(l)[0]}" width="96" height="68" alt=""><div><strong>${esc(l.title)}</strong><br><small style="color:var(--muted)">${l.distance} km from campus</small><br><span class="price" style="font-size:1rem">${K(l.price)}</span> ${availBadge(l)}</div></a>`).join('')}</div></div>
     <p style="color:var(--muted);margin-top:1rem;font-size:.9rem">Tap a marker to highlight its card, then tap the card to open the listing.</p>`, 'map');
 
   if (typeof L === 'undefined') { toast('Map library could not be loaded.'); return; }
@@ -631,10 +662,10 @@ async function viewDashboard() {
     <div class="stats"><div class="stat"><b>${mine.length}</b><span>Properties listed</span></div><div class="stat"><b>${mine.filter(l => l.available).length}</b><span>Available now</span></div><div class="stat"><b>${pending.length}</b><span>Requests waiting</span></div><div class="stat"><b>${reqs.filter(r => r.status === 'accepted').length}</b><span>Requests accepted</span></div></div>
     <div class="section-head"><h2>Your properties</h2>${pending.length ? '<a href="#/requests" class="btn btn-ghost btn-sm">Review ' + pending.length + ' request' + (pending.length > 1 ? 's' : '') + '</a>' : ''}</div>
     ${mine.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">Property</th><th scope="col">Price</th><th scope="col">Beds</th><th scope="col">Status</th><th scope="col">Requests</th><th scope="col">Actions</th></tr></thead><tbody>
-      ${mine.map(l => `<tr><td><div class="row-title"><img src="${imgs(l)[0]}" alt=""><div><strong>${esc(l.title)}</strong><br><small style="color:var(--muted)">${esc(l.location)}</small></div></div></td><td>${K(l.price)}</td><td>${l.occupiedBeds}/${l.totalBeds}</td>
+      ${mine.map(l => `<tr><td><div class="row-title"><img src="${imgs(l)[0]}" width="64" height="44" alt=""><div><strong>${esc(l.title)}</strong><br><small style="color:var(--muted)">${esc(l.location)}</small></div></div></td><td>${K(l.price)}</td><td>${l.occupiedBeds}/${l.totalBeds}</td>
       <td><button class="badge ${l.available ? 'go' : 'stop'}" style="border:0;cursor:pointer" data-act="toggle-avail" data-id="${l.id}">${l.available ? 'Available' : 'Paused'}</button></td>
       <td>${reqs.filter(r => r.listingId === l.id && r.status === 'pending').length || '—'}</td>
-      <td><div class="row-actions"><button class="btn btn-ghost btn-sm" data-act="open-listing" data-id="${l.id}">View</button><a class="btn btn-ghost btn-sm" href="#/edit/${l.id}">Edit</a><button class="btn btn-danger btn-sm" data-act="delete-listing" data-id="${l.id}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>`
+      <td><div class="row-actions"><a class="btn btn-ghost btn-sm" href="#/listing/${l.id}">View</a><a class="btn btn-ghost btn-sm" href="#/edit/${l.id}">Edit</a><button class="btn btn-danger btn-sm" data-act="delete-listing" data-id="${l.id}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty"><h3>No properties yet</h3><p>Add your first boarding house so students can find it.</p><a class="btn btn-primary" href="#/add-listing">Add listing</a></div>'}`, 'dashboard');
 }
 
@@ -653,7 +684,7 @@ async function viewRequests() {
 
 function photoGridHtml() {
   if (!formImgs.length) return '<p class="hint" style="margin:0">No photos yet. A default picture will be used.</p>';
-  return formImgs.map((src, i) => `<div class="ph-item${i === 0 ? ' is-main' : ''}"><img src="${esc(src)}" alt="Photo ${i + 1}">
+  return formImgs.map((src, i) => `<div class="ph-item${i === 0 ? ' is-main' : ''}"><img src="${esc(src)}" width="160" height="120" alt="Photo ${i + 1}">
     ${i === 0 ? '<span class="ph-tag">Main</span>' : `<button type="button" class="ph-btn" data-act="main-photo" data-i="${i}">Make main</button>`}
     <button type="button" class="ph-x" data-act="remove-photo" data-i="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join('')
     + `<p class="hint" style="grid-column:1/-1;margin:0">${formImgs.length} of ${MAX_PHOTOS} photos</p>`;
@@ -729,16 +760,18 @@ function viewAdmin() {
 let lastFocus = null;
 function openModal(html) {
   if (!$modal.firstChild) lastFocus = document.activeElement;
+  document.body.classList.add('modal-open');
   $modal.innerHTML = `<div class="modal-back" data-act="close-modal-bg"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
   const h = $modal.querySelector('h2'), dlg = $modal.querySelector('.modal'); if (h) { h.id = 'modal-title'; dlg.setAttribute('aria-labelledby', 'modal-title'); }
   const f = $modal.querySelector('input,textarea,button,a'); if (f) f.focus();
 }
-function closeModal() { const f = lastFocus; lastFocus = null; $modal.innerHTML = ''; lb = null; if (f && document.contains(f)) f.focus(); }
+function closeModal() { const f = lastFocus; lastFocus = null; $modal.innerHTML = ''; document.body.classList.remove('modal-open'); lb = null; if (f && document.contains(f)) f.focus(); }
 let lb = null;
 function showLightbox() {
   const l = listingById(lb.id); const p = imgs(l);
   if (!$modal.firstChild) lastFocus = document.activeElement;
-  $modal.innerHTML = `<div class="modal-back lb" data-act="close-modal-bg"><div class="lb-box" role="dialog" aria-modal="true" aria-label="Photo viewer"><img class="lb-img" src="${p[lb.i]}" alt="Photo ${lb.i + 1}">
+  document.body.classList.add('modal-open');
+  $modal.innerHTML = `<div class="modal-back lb" data-act="close-modal-bg"><div class="lb-box" role="dialog" aria-modal="true" aria-label="Photo viewer"><img class="lb-img" src="${p[lb.i]}" width="1000" height="700" alt="Photo ${lb.i + 1}">
     <button class="lb-x" data-act="close-modal" aria-label="Close">×</button>
     ${p.length > 1 ? `<button class="lb-nav lb-prev" data-act="lb-step" data-d="-1" aria-label="Previous photo">‹</button><button class="lb-nav lb-next" data-act="lb-step" data-d="1" aria-label="Next photo">›</button><span class="lb-count">${lb.i + 1} / ${p.length}</span>` : ''}</div></div>`;
   const x = $modal.querySelector('.lb-x'); if (x) x.focus();
@@ -773,7 +806,7 @@ function reportModal(lid) {
 function notifPanel() {
   const list = S.notifications;
   openModal(`<h2>Notifications</h2>
-    ${list.length ? `<div class="req-list">${list.map(n => `<div class="req"><div class="info"><strong>${esc(n.title)}</strong><p>${esc(n.body || '')}</p><small>${new Date(n.created_at).toLocaleString('en-GB')}</small></div>
+    ${list.length ? `<div class="req-list">${list.map(n => `<div class="req"><div class="info"><strong>${esc(n.title)}</strong><p>${esc(n.body || '')}</p><small>${new Date(n.created_at).toLocaleString()}</small></div>
       <div class="actions" style="justify-content:flex-end">${n.link_path ? `<button class="btn btn-primary btn-sm" data-act="read-notif" data-id="${n.id}" data-path="${esc(n.link_path)}">Open</button>` : ''}<button class="btn btn-ghost btn-sm" data-act="read-notif" data-id="${n.id}" data-path="">Mark read</button></div></div>`).join('')}</div>` : '<p style="color:var(--muted)">No notifications yet.</p>'}
     <div class="actions"><button class="btn btn-ghost" data-act="read-all-notifs">Mark all read</button><button class="btn btn-ghost" data-act="close-modal">Close</button></div>`);
 }
@@ -785,7 +818,7 @@ async function viewReceipt(code) {
       <div class="panel receipt-card" id="receipt-card"><h2>${esc(r.listing_title)}</h2><p><strong>Reference:</strong> ${esc(r.reference_code)}</p>
         <p><strong>Student:</strong> ${esc(r.tenant_name)}</p><p><strong>Zone:</strong> ${esc(r.zone_name)}</p>
         <p><strong>Rent:</strong> ${K(r.rent_per_month_zmw)} / month</p><p><strong>Deposit:</strong> ${K(r.deposit_zmw)}</p>
-        <p><strong>Move in:</strong> ${fmtDate(r.move_in_date)}</p><p><strong>Accepted:</strong> ${r.accepted_at ? new Date(r.accepted_at).toLocaleString('en-GB') : '—'}</p>
+        <p><strong>Move in:</strong> ${fmtDate(r.move_in_date)}</p><p><strong>Accepted:</strong> ${r.accepted_at ? new Date(r.accepted_at).toLocaleString() : '—'}</p>
         <div class="actions"><button class="btn btn-primary" data-act="print-receipt">Print</button><a class="btn btn-ghost" href="#/home">Back</a></div></div>`, 'home');
   } catch (e) {
     shell(`<div class="empty"><h3>Receipt not found</h3><p>This reference is unknown or the booking is no longer active.</p><a class="btn btn-primary" href="#/home">Back to listings</a></div>`, 'home');
@@ -810,7 +843,7 @@ const actions = {
   'open-listing'(el) { go('#/listing/' + el.dataset.id); },
   'open-owner'(el) { go('#/owner/' + el.dataset.id + '/' + (el.dataset.l || '')); },
   'toggle-filters'(el) { filters.open = !filters.open; document.getElementById('filters').hidden = !filters.open; el.setAttribute('aria-expanded', filters.open); },
-  'clear-filters'() { filters = { q: '', maxPrice: '', perRoom: '', selfContained: false, availableOnly: false, wifi: false, parking: false, water: false, sort: 'near', open: true }; viewHome(); },
+  'clear-filters'() { filters = { q: '', maxPrice: '', perRoom: '', selfContained: false, availableOnly: false, wifi: false, parking: false, water: false, sort: 'near', open: true }; syncFiltersToUrl(); viewHome(); },
   async 'toggle-save'(el) {
     if (!me()) return go('#/login');
     const id = Number(el.dataset.id);
@@ -831,9 +864,16 @@ const actions = {
   pin(el) {
     document.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p === el));
     document.querySelectorAll('.map-card').forEach(c => c.classList.remove('hl'));
-    const c = document.getElementById('mc-' + el.dataset.id); if (c) { c.classList.add('hl'); c.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    const c = document.getElementById('mc-' + el.dataset.id); if (c) { c.classList.add('hl'); c.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' }); }
   },
-  'search-area'() { const n = listings().filter(l => l.available).length; toast(n + ' places available in this area'); },
+  'search-area'() {
+    if (!leafletMap) { toast('Map is not ready yet.'); return; }
+    const b = leafletMap.getBounds();
+    const ids = new Set(listings().filter(l => b.contains(coordsFor(l))).map(l => String(l.id)));
+    document.querySelectorAll('.map-card').forEach(c => { c.hidden = !ids.has(c.dataset.id); });
+    const n = listings().filter(l => ids.has(String(l.id)) && l.available).length;
+    toast(n + (n === 1 ? ' place' : ' places') + ' available in this area');
+  },
   async 'toggle-avail'(el) {
     const l = listingById(el.dataset.id); if (!l) return;
     try {
@@ -893,8 +933,11 @@ const actions = {
   async 'admin-resolve'(el) {
     try { await api.post('/api/admin/reports/' + el.dataset.id + '/resolve', { status: el.dataset.s }); toast('Report resolved'); route(); } catch (e) { surface(e); }
   },
-  async 'admin-hide'(el) {
-    try { await api.post('/api/admin/listings/' + el.dataset.id + '/hide'); toast('Listing hidden'); route(); } catch (e) { surface(e); }
+  'admin-hide'(el) {
+    openModal(`<h2>Hide this listing?</h2><p>Students will no longer see this listing while it is hidden.</p><div class="actions"><button class="btn btn-ghost" data-act="close-modal">Cancel</button><button class="btn btn-danger" data-act="confirm-admin-hide" data-id="${el.dataset.id}">Hide listing</button></div>`);
+  },
+  async 'confirm-admin-hide'(el) {
+    try { await api.post('/api/admin/listings/' + el.dataset.id + '/hide'); closeModal(); toast('Listing hidden'); route(); } catch (e) { surface(e); }
   },
   'toggle-notifs'() { notifPanel(); },
   async 'read-notif'(el) {
@@ -930,10 +973,11 @@ let filterTimer;
 document.addEventListener('input', e => {
   const key = e.target.dataset && e.target.dataset.filter; if (!key) return;
   filters[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  syncFiltersToUrl();
   clearTimeout(filterTimer); filterTimer = setTimeout(() => { loadListings().then(drawCards); }, 250);
 });
 document.addEventListener('change', e => {
-  if (e.target.dataset && e.target.dataset.filter) { const k = e.target.dataset.filter; filters[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; loadListings().then(drawCards); }
+  if (e.target.dataset && e.target.dataset.filter) { const k = e.target.dataset.filter; filters[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; syncFiltersToUrl(); loadListings().then(drawCards); }
   if (e.target.dataset && e.target.dataset.upload) handleUpload(e.target);
 });
 
@@ -1091,13 +1135,18 @@ document.addEventListener('input', e => liveCheck(e, false));
 document.addEventListener('change', e => liveCheck(e, false));
 document.addEventListener('focusout', e => { if (e.target.type !== 'radio' && e.target.type !== 'checkbox') liveCheck(e, true); });
 function showError(msg) { const b = document.getElementById('form-error'); if (b) { b.innerHTML = `<div class="form-error srv">${esc(msg)}</div>`; b.scrollIntoView({ block: 'nearest' }); } }
+function setFormBusy(form, busy) {
+  form.setAttribute('aria-busy', busy ? 'true' : 'false');
+  form.querySelectorAll('button[type="submit"]').forEach(b => { b.disabled = busy; });
+}
 
 /* ---------- form submissions ---------- */
 document.addEventListener('submit', async e => {
   const form = e.target.closest('[data-form]'); if (!form) return; e.preventDefault();
   const fd = new FormData(form); const type = form.dataset.form;
   if (RULES[type] && !validateForm(form)) return;
-
+  setFormBusy(form, true);
+  try {
   if (type === 'register') {
     const payload = {
       full_name: fd.get('name').trim(), email: fd.get('email').trim(), password: fd.get('password'),
@@ -1170,6 +1219,7 @@ document.addEventListener('submit', async e => {
       await loadListings(); go('#/dashboard');
     } catch (err) { surface(err); showError(apiErrorMessage(err)); }
   }
+  } finally { setFormBusy(form, false); }
 });
 
 /* ---------- router ---------- */
@@ -1225,6 +1275,7 @@ window.addEventListener('hashchange', () => {
 
 async function boot() {
   cleanupLegacy();
+  readFiltersFromUrl();
   try {
     const cached = sessionStorage.getItem('cn_user');
     if (cached) S.meUser = mapUser(JSON.parse(cached));

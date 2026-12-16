@@ -9,7 +9,9 @@
     "migrate": "node backend/migrate.js",
     "seed": "node backend/seed.js",
     "db:check": "node backend/scripts/test-db.js",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "test:e2e": "playwright test",
+    "test:e2e:real": "playwright test --config=playwright.real.config.js"
   },
   "keywords": [],
   "author": "",
@@ -31,9 +33,14 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
+    "serverless-http": "^4.0.0",
     "zod": "^4.6.7"
   },
   "allowScripts": {
     "bcrypt@6.0.0": true
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "leaflet": "^1.9.4"
   }
 }
