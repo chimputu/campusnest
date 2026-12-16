@@ -10,6 +10,7 @@ const env = require('../config/env');
 const { safeUser } = require('../lib/helpers');
 const { signSession, setSessionCookie, clearSessionCookie, requireAuth } = require('../middleware/auth');
 const { validateBody } = require('../middleware/validate');
+const { clientKey } = require('../lib/clientIp');
 const { asyncHandler, isUnique } = require('../utils');
 
 const router = express.Router();
@@ -21,6 +22,7 @@ const authLimiter = rateLimit({
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
+  keyGenerator: clientKey,
   skip: () => env.DISABLE_RATE_LIMIT,
   message: { error: 'rate_limited' }
 });
